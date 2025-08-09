@@ -1,0 +1,17 @@
+{
+  "id": "deliver_3",
+  "title": "Complete all the deliveries",
+  "description": "Repeat pattern to deliver at 3 locations.",
+  "allowedBlocks": ["bp_repeat_times","bp_drive_forward","bp_deliver_package","bp_turn_right"],
+  "world": {
+    "rows": 7,
+    "cols": 7,
+    "start": { "row": 5, "col": 1, "dir": "N" },
+    "deliveries": [
+      { "row": 2, "col": 2 },
+      { "row": 2, "col": 4 },
+      { "row": 4, "col": 4 }
+    ]
+  },
+  "starterWorkspaceXml": "<xml xmlns='https://developers.google.com/blockly/xml'><block type='bp_repeat_times' x='10' y='10'><field name='TIMES'>3</field><statement name='DO'><block type='bp_drive_forward'><next><block type='bp_deliver_package'><next><block type='bp_turn_right'></block></next></block></next></block></statement></block></xml>"
+}
