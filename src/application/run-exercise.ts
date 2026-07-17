@@ -55,6 +55,8 @@ const feedbackMessages: Record<string, string> = {
 
   "feedback.try-fewer-blocks":
     "The solution works, but it can be completed with fewer blocks.",
+
+  "feedback.use-repeat-loop": "Use a repeat block as part of your solution.",
 };
 
 function mapCompileError(error: WorkspaceCompileError): LearnerFeedback {
@@ -88,15 +90,15 @@ function mapExecutionError(
 function mapValidationFeedback(
   validation: ValidationResult,
 ): LearnerFeedback[] {
-  const failedChecks = validation.checks.filter((check) => !check.passed);
-
-  return failedChecks.map((check) => ({
-    kind: check.required ? "error" : "warning",
-    code: check.feedbackKey,
-    message:
-      feedbackMessages[check.feedbackKey] ??
-      "The solution did not satisfy one of the exercise requirements.",
-  }));
+  return validation.checks
+    .filter((check) => !check.passed)
+    .map((check) => ({
+      kind: check.required ? "error" : "warning",
+      code: check.feedbackKey,
+      message:
+        feedbackMessages[check.feedbackKey] ??
+        "The solution did not satisfy one of the exercise requirements.",
+    }));
 }
 
 function createSuccessFeedback(): LearnerFeedback {

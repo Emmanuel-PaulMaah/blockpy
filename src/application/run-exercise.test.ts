@@ -125,7 +125,6 @@ describe("runExercise", () => {
     );
 
     expect(result.status).toBe("execution-failed");
-
     expect(result.execution?.error?.code).toBe("COLLISION");
 
     expect(result.feedback).toContainEqual(

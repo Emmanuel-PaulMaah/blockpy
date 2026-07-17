@@ -97,15 +97,32 @@ export const firstDeliveryExercise: ExerciseDefinition = {
   toolbox: {
     categories: [
       {
-        id: "movement",
-        name: "Movement",
-        colour: "#2563eb",
+        id: "logic",
+        name: "Logic",
+        colour: "#5b80a5",
         blocks: [
           {
-            type: "robot_move_forward",
+            type: "bp_repeat_times",
+            maximumUses: 1,
+          },
+        ],
+      },
+      {
+        id: "robot",
+        name: "Robot",
+        colour: "#a55b80",
+        blocks: [
+          {
+            type: "bp_move_forward",
           },
           {
-            type: "robot_deliver",
+            type: "bp_turn_left",
+          },
+          {
+            type: "bp_turn_right",
+          },
+          {
+            type: "bp_deliver_package",
             maximumUses: 1,
           },
         ],

@@ -156,3 +156,34 @@ describe("useExerciseRuntime", () => {
     expect(state.pseudocode).toContain("Move forward");
   });
 });
+
+it("replays the visible world when stepping", () => {
+  useExerciseRuntime.getState().runWorkspace(createSuccessfulWorkspace());
+
+  useExerciseRuntime.getState().setActiveEvent(1);
+
+  expect(
+    useExerciseRuntime.getState().worldState.entities.robot.position,
+  ).toEqual({
+    x: 1,
+    y: 1,
+  });
+
+  useExerciseRuntime.getState().setActiveEvent(2);
+
+  expect(
+    useExerciseRuntime.getState().worldState.entities.robot.position,
+  ).toEqual({
+    x: 2,
+    y: 1,
+  });
+
+  useExerciseRuntime.getState().stepBackward();
+
+  expect(
+    useExerciseRuntime.getState().worldState.entities.robot.position,
+  ).toEqual({
+    x: 1,
+    y: 1,
+  });
+});

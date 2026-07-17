@@ -1,16 +1,19 @@
 import { create } from "zustand";
 
-import type { BlocklyWorkspaceLike } from "./blockly/compile-workspace";
 import type { ExerciseRunResult } from "./application/run-exercise";
 import { runExercise } from "./application/run-exercise";
+import type { BlocklyWorkspaceLike } from "./blockly/compile-workspace";
 import { firstDeliveryExercise } from "./content/exercises/first-delivery";
 import type {
   ExerciseDefinition,
+  ExerciseProgress,
   RuntimeEvent,
   ValidationResult,
   WorldState,
 } from "./content/types";
 import { createInitialWorldState } from "./engine/create-world-state";
+import { replayWorldEvents } from "./engine/reduce-world-event";
+import { progressStorage } from "./progress-storage";
 
 export type RuntimePhase =
   "idle" | "compiling" | "running" | "completed" | "failed";
@@ -20,6 +23,7 @@ interface ExerciseRuntimeState {
 
   phase: RuntimePhase;
   result: ExerciseRunResult | null;
+  progress: ExerciseProgress | null;
 
   pythonCode: string;
   pseudocode: string;
@@ -33,14 +37,16 @@ interface ExerciseRuntimeState {
   activePythonLine: number | null;
 
   selectExercise: (exercise: ExerciseDefinition) => void;
+
   runWorkspace: (workspace: BlocklyWorkspaceLike) => ExerciseRunResult;
+
   resetRun: () => void;
   setActiveEvent: (index: number) => void;
   stepForward: () => void;
   stepBackward: () => void;
 }
 
-function getPhase(result: ExerciseRunResult): RuntimePhase {
+function getRuntimePhase(result: ExerciseRunResult): RuntimePhase {
   return result.status === "success" ? "completed" : "failed";
 }
 
@@ -59,17 +65,94 @@ function getActiveSource(
   };
 }
 
+function countExecutionActions(events: RuntimeEvent[]): number {
+  return events.filter((event) =>
+    [
+      "robot.moved",
+      "robot.turned",
+      "robot.collision",
+      "package.delivered",
+    ].includes(event.type),
+  ).length;
+}
+
+function buildProgress(
+  exercise: ExerciseDefinition,
+  result: ExerciseRunResult,
+): ExerciseProgress {
+  const previousProgress = progressStorage.read(exercise.id);
+
+  const now = new Date().toISOString();
+  const successful = result.status === "success";
+
+  const currentBlockCount = result.compiled.metrics.blockCount;
+
+  const currentActionCount = countExecutionActions(
+    result.execution?.events ?? [],
+  );
+
+  const previousBestBlockCount = previousProgress?.bestMetrics?.blockCount;
+
+  const previousBestActionCount = previousProgress?.bestMetrics?.actionCount;
+
+  const bestBlockCount = successful
+    ? previousBestBlockCount === undefined
+      ? currentBlockCount
+      : Math.min(previousBestBlockCount, currentBlockCount)
+    : previousBestBlockCount;
+
+  const bestActionCount = successful
+    ? previousBestActionCount === undefined
+      ? currentActionCount
+      : Math.min(previousBestActionCount, currentActionCount)
+    : previousBestActionCount;
+
+  return {
+    exerciseId: exercise.id,
+    contentVersion: exercise.version,
+
+    status: successful ? "completed" : "in-progress",
+
+    attempts: (previousProgress?.attempts ?? 0) + 1,
+
+    successfulAttempts:
+      (previousProgress?.successfulAttempts ?? 0) + (successful ? 1 : 0),
+
+    hintsRevealed: previousProgress?.hintsRevealed ?? [],
+
+    firstStartedAt: previousProgress?.firstStartedAt ?? now,
+
+    completedAt: successful
+      ? (previousProgress?.completedAt ?? now)
+      : previousProgress?.completedAt,
+
+    updatedAt: now,
+
+    bestMetrics:
+      bestBlockCount !== undefined || bestActionCount !== undefined
+        ? {
+            blockCount: bestBlockCount,
+            actionCount: bestActionCount,
+          }
+        : undefined,
+  };
+}
+
 export const useExerciseRuntime = create<ExerciseRuntimeState>((set, get) => ({
   exercise: firstDeliveryExercise,
 
   phase: "idle",
   result: null,
 
+  progress: progressStorage.read(firstDeliveryExercise.id),
+
   pythonCode: "",
   pseudocode: "",
 
   events: [],
+
   worldState: createInitialWorldState(firstDeliveryExercise.world),
+
   validation: null,
 
   activeEventIndex: -1,
@@ -79,13 +162,21 @@ export const useExerciseRuntime = create<ExerciseRuntimeState>((set, get) => ({
   selectExercise: (exercise) => {
     set({
       exercise,
+
       phase: "idle",
       result: null,
+
+      progress: progressStorage.read(exercise.id),
+
       pythonCode: "",
       pseudocode: "",
+
       events: [],
+
       worldState: createInitialWorldState(exercise.world),
+
       validation: null,
+
       activeEventIndex: -1,
       activeBlockId: null,
       activePythonLine: null,
@@ -98,22 +189,35 @@ export const useExerciseRuntime = create<ExerciseRuntimeState>((set, get) => ({
     set({
       phase: "compiling",
       result: null,
+
       activeEventIndex: -1,
       activeBlockId: null,
       activePythonLine: null,
     });
 
     const result = runExercise(exercise, workspace);
+
     const events = result.execution?.events ?? [];
 
+    const progress = buildProgress(exercise, result);
+
+    progressStorage.write(progress);
+
     set({
-      phase: getPhase(result),
+      phase: getRuntimePhase(result),
+
       result,
+      progress,
+
       pythonCode: result.compiled.python,
       pseudocode: result.compiled.pseudocode,
+
       events,
+
       worldState: result.worldState,
+
       validation: result.validation ?? null,
+
       activeEventIndex: -1,
       activeBlockId: null,
       activePythonLine: null,
@@ -128,9 +232,13 @@ export const useExerciseRuntime = create<ExerciseRuntimeState>((set, get) => ({
     set({
       phase: "idle",
       result: null,
+
       events: [],
+
       worldState: createInitialWorldState(exercise.world),
+
       validation: null,
+
       activeEventIndex: -1,
       activeBlockId: null,
       activePythonLine: null,
@@ -138,13 +246,16 @@ export const useExerciseRuntime = create<ExerciseRuntimeState>((set, get) => ({
   },
 
   setActiveEvent: (index) => {
-    const events = get().events;
+    const state = get();
+    const events = state.events;
 
     if (events.length === 0) {
       set({
         activeEventIndex: -1,
         activeBlockId: null,
         activePythonLine: null,
+
+        worldState: createInitialWorldState(state.exercise.world),
       });
 
       return;
@@ -152,8 +263,16 @@ export const useExerciseRuntime = create<ExerciseRuntimeState>((set, get) => ({
 
     const boundedIndex = Math.max(0, Math.min(index, events.length - 1));
 
+    const worldState = replayWorldEvents(
+      createInitialWorldState(state.exercise.world),
+      events.slice(0, boundedIndex + 1),
+      state.exercise.world,
+    );
+
     set({
       activeEventIndex: boundedIndex,
+      worldState,
+
       ...getActiveSource(events, boundedIndex),
     });
   },
@@ -180,8 +299,18 @@ export const useExerciseRuntime = create<ExerciseRuntimeState>((set, get) => ({
       return;
     }
 
-    const previousIndex = Math.max(state.activeEventIndex - 1, 0);
+    if (state.activeEventIndex <= 0) {
+      set({
+        activeEventIndex: -1,
+        activeBlockId: null,
+        activePythonLine: null,
 
-    state.setActiveEvent(previousIndex);
+        worldState: createInitialWorldState(state.exercise.world),
+      });
+
+      return;
+    }
+
+    state.setActiveEvent(state.activeEventIndex - 1);
   },
 }));

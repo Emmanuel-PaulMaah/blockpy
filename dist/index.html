@@ -3,81 +3,278 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>BlockPy — Learn Python with Blocks</title>
+    <title>blockpy — learn python with blocks</title>
     <!-- Pyodide -->
     <script src="https://cdn.jsdelivr.net/pyodide/v0.23.4/full/pyodide.js"></script>
+
     <style>
       html,
       body,
       #root {
-        height: 100%;
+        min-height: 100%;
         margin: 0;
       }
+
       body {
+        background: #f4f6fa;
+        color: #111827;
         font-family:
+          Inter,
           ui-sans-serif,
           system-ui,
           -apple-system,
-          Segoe UI,
-          Roboto,
-          Helvetica,
-          Arial;
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
       }
-      .app {
-        display: grid;
-        grid-template-columns: 1fr 1fr 1fr;
-        gap: 12px;
-        height: 100%;
-        padding: 10px;
+
+      * {
         box-sizing: border-box;
       }
+
+      button {
+        padding: 8px 12px;
+        border: 1px solid #cbd5e1;
+        border-radius: 7px;
+        background: white;
+        color: #0f172a;
+        cursor: pointer;
+      }
+
+      button:hover:not(:disabled) {
+        background: #f8fafc;
+      }
+
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 0.45;
+      }
+
+      .primary-button {
+        border-color: #4f46e5;
+        background: #4f46e5;
+        color: white;
+      }
+
+      .primary-button:hover:not(:disabled) {
+        background: #4338ca;
+      }
+
+      .app {
+        min-height: 100vh;
+        padding: 18px;
+      }
+
+      .app-header {
+        display: flex;
+        justify-content: space-between;
+        gap: 24px;
+        margin-bottom: 16px;
+        padding: 18px 20px;
+        border: 1px solid #dbe1ea;
+        border-radius: 12px;
+        background: white;
+      }
+
+      .app-header h1 {
+        margin: 4px 0;
+        font-size: 24px;
+      }
+
+      .app-header p {
+        max-width: 720px;
+        margin: 0;
+        color: #64748b;
+      }
+
+      .exercise-navigation {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 14px;
+        overflow-x: auto;
+      }
+
+      .exercise-button {
+        flex: 0 0 auto;
+      }
+
+      .exercise-button-active {
+        border-color: #4f46e5;
+        background: #eef2ff;
+        color: #3730a3;
+        font-weight: 700;
+      }
+
+      .eyebrow {
+        color: #4f46e5;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .phase-badge {
+        align-self: flex-start;
+        padding: 7px 11px;
+        border-radius: 999px;
+        background: #e2e8f0;
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: capitalize;
+      }
+
+      .phase-completed {
+        background: #dcfce7;
+        color: #166534;
+      }
+
+      .phase-failed {
+        background: #fee2e2;
+        color: #991b1b;
+      }
+
+      .workspace-grid {
+        display: grid;
+        grid-template-columns:
+          minmax(320px, 1.15fr)
+          minmax(320px, 1fr)
+          minmax(320px, 1fr);
+        gap: 14px;
+        min-height: calc(100vh - 150px);
+      }
+
       .panel {
-        border: 1px solid #ddd;
-        border-radius: 8px;
+        display: flex;
+        min-height: 680px;
+        flex-direction: column;
         overflow: hidden;
+        border: 1px solid #dbe1ea;
+        border-radius: 12px;
+        background: white;
+      }
+
+      .panel-heading {
+        padding: 12px 14px;
+        border-bottom: 1px solid #e2e8f0;
+        font-weight: 700;
+      }
+
+      .panel-number {
+        display: inline-grid;
+        width: 24px;
+        height: 24px;
+        margin-right: 8px;
+        place-items: center;
+        border-radius: 7px;
+        background: #eef2ff;
+        color: #4338ca;
+        font-size: 12px;
+      }
+
+      .panel-content {
+        position: relative;
+        min-height: 0;
+        flex: 1;
+      }
+
+      .workspace-shell {
+        position: absolute;
+        inset: 0;
         display: flex;
         flex-direction: column;
       }
-      .panel h2 {
-        margin: 0;
-        font-size: 14px;
-        background: #f6f6f6;
-        padding: 8px 10px;
-        border-bottom: 1px solid #e5e5e5;
-      }
-      .panel .content {
-        flex: 1;
+
+      .workspace-canvas {
         position: relative;
+        min-height: 0;
+        flex: 1;
       }
-      .toolbar {
+
+      .workspace-toolbar,
+      .playback-toolbar {
         display: flex;
+        align-items: center;
         gap: 8px;
-        padding: 8px;
-        border-top: 1px solid #eee;
+        padding: 10px;
+        border-top: 1px solid #e2e8f0;
       }
-      button {
-        padding: 6px 10px;
-        border: 1px solid #ccc;
-        background: white;
-        border-radius: 6px;
-        cursor: pointer;
-      }
-      button:hover {
-        background: #f4f4f4;
-      }
-      .code-tabs {
-        display: flex;
-        gap: 8px;
-        padding: 8px;
-      }
-      .log {
-        padding: 8px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      .playback-toolbar span {
+        min-width: 60px;
+        text-align: center;
+        color: #64748b;
         font-size: 12px;
+      }
+
+      .world-content {
+        display: grid;
+        overflow: auto;
+        place-items: center;
+      }
+
+      .world-shell {
+        padding: 10px;
+      }
+
+      .code-content {
+        min-height: 320px;
+      }
+
+      .learning-output {
+        display: grid;
+        gap: 12px;
+        max-height: 300px;
+        overflow: auto;
+        padding: 12px;
+        border-top: 1px solid #e2e8f0;
+      }
+
+      .learning-output pre {
+        overflow: auto;
+        margin: 7px 0 0;
+        padding: 10px;
+        border-radius: 7px;
+        background: #f8fafc;
         white-space: pre-wrap;
       }
+
+      .feedback {
+        margin-top: 7px;
+        padding: 9px 10px;
+        border-radius: 7px;
+        font-size: 13px;
+      }
+
+      .feedback-error {
+        background: #fee2e2;
+        color: #991b1b;
+      }
+
+      .feedback-warning {
+        background: #fef3c7;
+        color: #92400e;
+      }
+
+      .feedback-success {
+        background: #dcfce7;
+        color: #166534;
+      }
+
+      .active-python-line {
+        background: #e0e7ff;
+      }
+
+      @media (max-width: 1100px) {
+        .workspace-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .panel {
+          min-height: 620px;
+        }
+      }
     </style>
-    <script type="module" crossorigin src="/assets/index-Cn-tH0EX.js"></script>
+    <script type="module" crossorigin src="/assets/index-CNJ0eRgN.js"></script>
   </head>
   <body>
     <div id="root"></div>

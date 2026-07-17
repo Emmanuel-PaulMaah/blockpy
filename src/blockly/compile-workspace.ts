@@ -6,6 +6,8 @@ export interface BlocklyBlockLike {
   id: string;
   type: string;
   getNextBlock(): BlocklyBlockLike | null;
+  getInputTargetBlock?(name: string): BlocklyBlockLike | null;
+  getFieldValue?(name: string): unknown;
 }
 
 export interface BlocklyWorkspaceLike {
@@ -46,6 +48,15 @@ export interface CompileWorkspaceOptions {
   rejectDisconnectedBlocks?: boolean;
 }
 
+interface CompileAccumulator {
+  commands: RobotCommand[];
+  pythonLines: string[];
+  pseudocodeLines: string[];
+  sourceMap: SourceMapEntry[];
+  errors: WorkspaceCompileError[];
+  visitedBlockIds: Set<string>;
+}
+
 interface SupportedBlock {
   command: RobotCommand["type"];
   python: string;
@@ -53,6 +64,30 @@ interface SupportedBlock {
 }
 
 const supportedBlocks: Record<string, SupportedBlock> = {
+  bp_drive_forward: {
+    command: "move-forward",
+    python: "move_forward()",
+    pseudocode: "Move forward",
+  },
+
+  bp_turn_left: {
+    command: "turn-left",
+    python: "turn_left()",
+    pseudocode: "Turn left",
+  },
+
+  bp_turn_right: {
+    command: "turn-right",
+    python: "turn_right()",
+    pseudocode: "Turn right",
+  },
+
+  bp_deliver_package: {
+    command: "deliver",
+    python: "deliver()",
+    pseudocode: "Deliver package",
+  },
+
   robot_move_forward: {
     command: "move-forward",
     python: "move_forward()",
@@ -114,6 +149,10 @@ function getConcepts(blockTypes: Record<string, number>): PythonConcept[] {
     concepts.add("sequence");
   }
 
+  if ((blockTypes.bp_repeat_times ?? 0) > 0) {
+    concepts.add("repeat-loop");
+  }
+
   return [...concepts];
 }
 
@@ -164,6 +203,159 @@ function emptyResult(
   };
 }
 
+function readRepeatCount(block: BlocklyBlockLike): number {
+  const rawValue = block.getFieldValue?.("TIMES");
+  const numericValue = Number(rawValue);
+
+  if (!Number.isFinite(numericValue)) {
+    return 1;
+  }
+
+  return Math.max(1, Math.floor(numericValue));
+}
+
+function addSimpleCommand(
+  block: BlocklyBlockLike,
+  supportedBlock: SupportedBlock,
+  accumulator: CompileAccumulator,
+  maximumCommands: number,
+  indentLevel: number,
+): boolean {
+  if (accumulator.commands.length >= maximumCommands) {
+    accumulator.errors.push({
+      code: "COMMAND_LIMIT_EXCEEDED",
+      message: `The program exceeds the ${maximumCommands}-command compile limit.`,
+      blockId: block.id,
+      blockType: block.type,
+    });
+
+    return false;
+  }
+
+  const pythonLine = accumulator.pythonLines.length + 1;
+  const pseudocodeLine = accumulator.pseudocodeLines.length + 1;
+  const commandIndex = accumulator.commands.length;
+
+  accumulator.commands.push({
+    type: supportedBlock.command,
+    sourceBlockId: block.id,
+    sourceLine: pythonLine,
+  });
+
+  accumulator.pythonLines.push(
+    `${"  ".repeat(indentLevel)}${supportedBlock.python}`,
+  );
+
+  accumulator.pseudocodeLines.push(
+    `${"  ".repeat(indentLevel)}${pseudocodeLine}. ${supportedBlock.pseudocode}`,
+  );
+
+  accumulator.sourceMap.push({
+    blockId: block.id,
+    commandIndex,
+    pythonLine,
+    pseudocodeLine,
+  });
+
+  return true;
+}
+
+function compileBlockChain(
+  firstBlock: BlocklyBlockLike | null,
+  accumulator: CompileAccumulator,
+  maximumCommands: number,
+  indentLevel = 0,
+): void {
+  let current = firstBlock;
+
+  while (current) {
+    if (accumulator.visitedBlockIds.has(current.id)) {
+      accumulator.errors.push({
+        code: "UNSUPPORTED_BLOCK",
+        message: "The workspace contains a cyclic block connection.",
+        blockId: current.id,
+        blockType: current.type,
+      });
+
+      return;
+    }
+
+    accumulator.visitedBlockIds.add(current.id);
+
+    if (current.type === "bp_repeat_times") {
+      const repeatCount = readRepeatCount(current);
+      const body = current.getInputTargetBlock?.("DO") ?? null;
+
+      if (!body) {
+        accumulator.errors.push({
+          code: "UNSUPPORTED_BLOCK",
+          message: "The repeat block must contain at least one command.",
+          blockId: current.id,
+          blockType: current.type,
+        });
+
+        return;
+      }
+
+      const pythonLine = accumulator.pythonLines.length + 1;
+      const pseudocodeLine = accumulator.pseudocodeLines.length + 1;
+
+      accumulator.pythonLines.push(
+        `${"  ".repeat(indentLevel)}for _ in range(${repeatCount}):`,
+      );
+
+      accumulator.pseudocodeLines.push(
+        `${"  ".repeat(indentLevel)}${pseudocodeLine}. Repeat ${repeatCount} times:`,
+      );
+
+      for (let iteration = 0; iteration < repeatCount; iteration += 1) {
+        compileBlockChain(body, accumulator, maximumCommands, indentLevel + 1);
+
+        if (accumulator.errors.length > 0) {
+          return;
+        }
+
+        // Nested blocks are intentionally replayed for each loop iteration.
+        for (const blockId of [...accumulator.visitedBlockIds]) {
+          if (blockId !== current.id) {
+            accumulator.visitedBlockIds.delete(blockId);
+          }
+        }
+      }
+
+      current = current.getNextBlock();
+      continue;
+    }
+
+    const supportedBlock = supportedBlocks[current.type];
+
+    if (!supportedBlock) {
+      accumulator.errors.push({
+        code: "UNSUPPORTED_BLOCK",
+        message: `Block type "${current.type}" is not supported by this exercise.`,
+        blockId: current.id,
+        blockType: current.type,
+      });
+
+      return;
+    }
+
+    const added = addSimpleCommand(
+      current,
+      supportedBlock,
+      accumulator,
+      maximumCommands,
+      indentLevel,
+    );
+
+    if (!added) {
+      return;
+    }
+
+    current = current.getNextBlock();
+  }
+}
+
 export function compileBlocklyWorkspace(
   workspace: BlocklyWorkspaceLike,
   options: CompileWorkspaceOptions = {},
@@ -211,68 +403,23 @@ export function compileBlocklyWorkspace(
     ]);
   }
 
-  const commands: RobotCommand[] = [];
-  const pythonLines: string[] = [];
-  const pseudocodeLines: string[] = [];
-  const sourceMap: SourceMapEntry[] = [];
-  const errors: WorkspaceCompileError[] = [];
+  const accumulator: CompileAccumulator = {
+    commands: [],
+    pythonLines: [],
+    pseudocodeLines: [],
+    sourceMap: [],
+    errors: [],
+    visitedBlockIds: new Set<string>(),
+  };
 
-  let current: BlocklyBlockLike | null = firstBlock;
-
-  while (current) {
-    const supportedBlock = supportedBlocks[current.type];
-
-    if (!supportedBlock) {
-      errors.push({
-        code: "UNSUPPORTED_BLOCK",
-        message: `Block type "${current.type}" is not supported by this exercise.`,
-        blockId: current.id,
-        blockType: current.type,
-      });
-
-      break;
-    }
-
-    if (commands.length >= maximumCommands) {
-      errors.push({
-        code: "COMMAND_LIMIT_EXCEEDED",
-        message: `The program exceeds the ${maximumCommands}-command compile limit.`,
-        blockId: current.id,
-        blockType: current.type,
-      });
-
-      break;
-    }
-
-    const pythonLine = pythonLines.length + 1;
-    const pseudocodeLine = pseudocodeLines.length + 1;
-    const commandIndex = commands.length;
-
-    commands.push({
-      type: supportedBlock.command,
-      sourceBlockId: current.id,
-      sourceLine: pythonLine,
-    });
-
-    pythonLines.push(supportedBlock.python);
-    pseudocodeLines.push(`${pseudocodeLine}. ${supportedBlock.pseudocode}`);
-
-    sourceMap.push({
-      blockId: current.id,
-      commandIndex,
-      pythonLine,
-      pseudocodeLine,
-    });
-
-    current = current.getNextBlock();
-  }
+  compileBlockChain(firstBlock, accumulator, maximumCommands);
 
   return {
-    commands,
-    python: pythonLines.join("\n"),
-    pseudocode: pseudocodeLines.join("\n"),
+    commands: accumulator.commands,
+    python: accumulator.pythonLines.join("\n"),
+    pseudocode: accumulator.pseudocodeLines.join("\n"),
     metrics,
-    sourceMap,
-    errors,
+    sourceMap: accumulator.sourceMap,
+    errors: accumulator.errors,
   };
 }

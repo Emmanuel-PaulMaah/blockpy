@@ -1,121 +1,140 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Stage, Layer, Rect, Circle, RegularPolygon } from "react-konva";
-import type { LevelSpec, Direction } from "../types";
+import { Circle, Layer, Rect, RegularPolygon, Stage, Text } from "react-konva";
 
-function dirAngle(d: Direction) {
-  return { N: 0, E: 90, S: 180, W: 270 }[d];
-}
+import type { Direction, WorldDefinition, WorldState } from "../content/types";
 
-type Props = { level: LevelSpec; log: any[] };
+type Props = {
+  world: WorldDefinition;
+  state: WorldState;
+};
 
-export default function WorldView({ level, log }: Props) {
-  const [frame, setFrame] = useState(0);
-  const size = 480;
-  const cell = Math.floor(size / Math.max(level.world.rows, level.world.cols));
-  const pad = 20;
-  const w = cell * level.world.cols;
-  const h = cell * level.world.rows;
+const directionAngles: Record<Direction, number> = {
+  north: 0,
+  east: 90,
+  south: 180,
+  west: 270,
+};
 
-  const frames = useMemo(() => {
-    // start frame
-    const start = {
-      row: level.world.start.row,
-      col: level.world.start.col,
-      dir: level.world.start.dir,
-      delivered: [] as string[],
-    };
-    const f = [start];
-    for (const step of log || []) {
-      const prev = f[f.length - 1];
-      if (step.type === "move") {
-        const n = { ...prev };
-        if (n.dir === "N") n.row -= 1;
-        if (n.dir === "S") n.row += 1;
-        if (n.dir === "E") n.col += 1;
-        if (n.dir === "W") n.col -= 1;
-        f.push(n);
-      } else if (step.type === "turn") {
-        const order: Direction[] = ["N", "E", "S", "W"];
-        const idx = order.indexOf(prev.dir as Direction);
-        const dir =
-          step.direction === "right"
-            ? order[(idx + 1) % 4]
-            : order[(idx + 3) % 4];
-        f.push({ ...prev, dir });
-      } else if (step.type === "deliver") {
-        const tag = `${prev.row},${prev.col}`;
-        const delivered = Array.from(new Set([...(prev.delivered || []), tag]));
-        f.push({ ...prev, delivered });
-      }
-    }
-    return f;
-  }, [JSON.stringify(log), level.id]);
+export default function WorldView({ world, state }: Props) {
+  const availableWidth = 480;
+  const padding = 24;
 
-  useEffect(() => {
-    setFrame(0);
-    if (!log || log.length === 0) return;
-    let i = 0;
-    const t = setInterval(() => {
-      i++;
-      setFrame(Math.min(i, frames.length - 1));
-      if (i >= frames.length - 1) clearInterval(t);
-    }, 250);
-    return () => clearInterval(t);
-  }, [JSON.stringify(log), level.id]);
+  const cellSize = Math.floor(
+    availableWidth / Math.max(world.width, world.height),
+  );
 
-  const fr = frames[frame] || {
-    row: level.world.start.row,
-    col: level.world.start.col,
-    dir: level.world.start.dir,
-    delivered: [] as string[],
-  };
+  const width = world.width * cellSize;
+  const height = world.height * cellSize;
+
+  const robot = Object.values(state.entities).find(
+    (entity) => entity.type === "robot",
+  );
+
+  const packages = Object.values(state.entities).filter(
+    (entity) => entity.type === "package",
+  );
+
+  const obstacles = Object.values(state.entities).filter(
+    (entity) => entity.type === "obstacle",
+  );
 
   return (
-    <Stage width={w + pad * 2} height={h + pad * 2}>
-      <Layer x={pad} y={pad}>
-        {/* grid */}
-        {[...Array(level.world.rows)].map((_, r) =>
-          [...Array(level.world.cols)].map((_, c) => (
+    <div className="world-shell">
+      <Stage width={width + padding * 2} height={height + padding * 2}>
+        <Layer x={padding} y={padding}>
+          {Array.from({
+            length: world.height,
+          }).map((_, y) =>
+            Array.from({
+              length: world.width,
+            }).map((__, x) => {
+              const tile = world.tiles.find(
+                (candidate) =>
+                  candidate.position.x === x && candidate.position.y === y,
+              );
+
+              return (
+                <Rect
+                  key={`${x}-${y}`}
+                  x={x * cellSize}
+                  y={y * cellSize}
+                  width={cellSize}
+                  height={cellSize}
+                  stroke="#d5d9e2"
+                  fill={
+                    tile?.type === "goal"
+                      ? "#dcfce7"
+                      : tile?.type === "wall"
+                        ? "#475569"
+                        : tile?.type === "hazard"
+                          ? "#fee2e2"
+                          : "#ffffff"
+                  }
+                />
+              );
+            }),
+          )}
+
+          {world.objectives.map((objective) => {
+            const destination = objective.destination;
+
+            return (
+              <Circle
+                key={objective.id}
+                x={destination.x * cellSize + cellSize / 2}
+                y={destination.y * cellSize + cellSize / 2}
+                radius={cellSize * 0.2}
+                fill="#86efac"
+                stroke="#16a34a"
+                dash={[5, 4]}
+              />
+            );
+          })}
+
+          {obstacles.map((obstacle) => (
             <Rect
-              key={`${r}-${c}`}
-              x={c * cell}
-              y={r * cell}
-              width={cell}
-              height={cell}
-              stroke="#ddd"
+              key={obstacle.id}
+              x={obstacle.position.x * cellSize + cellSize * 0.15}
+              y={obstacle.position.y * cellSize + cellSize * 0.15}
+              width={cellSize * 0.7}
+              height={cellSize * 0.7}
+              fill="#64748b"
+              cornerRadius={6}
             />
-          )),
-        )}
+          ))}
 
-        {/* deliveries */}
-        {level.world.deliveries.map((d, i) => {
-          const x = d.col * cell + cell / 2;
-          const y = d.row * cell + cell / 2;
-          const delivered = (fr as any).delivered?.includes(
-            `${d.row},${d.col}`,
-          );
-          return (
-            <Circle
-              key={i}
-              x={x}
-              y={y}
-              radius={cell * 0.18}
-              fill={delivered ? "#29c759" : "#88e788"}
-              stroke="#3c8f3c"
+          {packages.map((packageEntity) => (
+            <Rect
+              key={packageEntity.id}
+              x={packageEntity.position.x * cellSize + cellSize * 0.3}
+              y={packageEntity.position.y * cellSize + cellSize * 0.3}
+              width={cellSize * 0.4}
+              height={cellSize * 0.4}
+              fill={packageEntity.delivered ? "#22c55e" : "#f59e0b"}
+              stroke="#92400e"
+              cornerRadius={4}
             />
-          );
-        })}
+          ))}
 
-        {/* robot */}
-        <RegularPolygon
-          x={fr.col * cell + cell / 2}
-          y={fr.row * cell + cell / 2}
-          sides={3}
-          radius={cell * 0.35}
-          rotation={dirAngle(fr.dir as Direction) + 90}
-          fill="#4C6FFF"
-        />
-      </Layer>
-    </Stage>
+          {robot && robot.direction && (
+            <RegularPolygon
+              x={robot.position.x * cellSize + cellSize / 2}
+              y={robot.position.y * cellSize + cellSize / 2}
+              sides={3}
+              radius={cellSize * 0.32}
+              rotation={directionAngles[robot.direction] + 90}
+              fill="#4f46e5"
+            />
+          )}
+
+          <Text
+            x={0}
+            y={height + 8}
+            text={`Tick ${state.tick} · ${state.status}`}
+            fontSize={13}
+            fill="#475569"
+          />
+        </Layer>
+      </Stage>
+    </div>
   );
 }

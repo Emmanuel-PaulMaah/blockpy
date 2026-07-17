@@ -1,69 +1,148 @@
-import React, { useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import * as Blockly from "blockly";
 import "blockly/blocks";
-import * as BlocklyPython from "blockly/python";
-const pythonGenerator: any =
-  (BlocklyPython as any).pythonGenerator || (BlocklyPython as any).default;
 
-import type { LevelSpec } from "../types";
-import { useApp } from "../store";
-import {
-  installCustomBlocks,
-  pseudoCodeGenerator,
-  makeToolboxXml,
-} from "../blockly";
+import type {
+  BlocklyBlockLike,
+  BlocklyWorkspaceLike,
+} from "../blockly/compile-workspace";
+import { installCustomBlocks, makeToolboxXml } from "../blockly";
+import type { ExerciseDefinition } from "../content/types";
+import { useExerciseRuntime } from "../runtime-store";
 
-type Props = { level: LevelSpec };
+type Props = {
+  exercise: ExerciseDefinition;
+};
 
-export default function Workspace({ level }: Props) {
-  const divRef = useRef<HTMLDivElement>(null);
+function getAllowedBlockTypes(exercise: ExerciseDefinition): string[] {
+  return exercise.toolbox.categories.flatMap((category) =>
+    category.blocks
+      .filter((block) => block.enabled !== false)
+      .map((block) => block.type),
+  );
+}
+
+function adaptWorkspace(workspace: Blockly.WorkspaceSvg): BlocklyWorkspaceLike {
+  return {
+    getTopBlocks(ordered = true) {
+      return workspace.getTopBlocks(ordered) as unknown as BlocklyBlockLike[];
+    },
+
+    getAllBlocks(ordered = true) {
+      return workspace.getAllBlocks(ordered) as unknown as BlocklyBlockLike[];
+    },
+  };
+}
+
+export default function Workspace({ exercise }: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<Blockly.WorkspaceSvg | null>(null);
-  const setPython = useApp((s) => s.setPythonCode);
-  const setPseudo = useApp((s) => s.setPseudoCode);
+
+  const runWorkspace = useExerciseRuntime((state) => state.runWorkspace);
+
+  const activeBlockId = useExerciseRuntime((state) => state.activeBlockId);
 
   useEffect(() => {
-    if (!divRef.current) return;
-    installCustomBlocks();
-
-    const toolboxXml = makeToolboxXml(level.allowedBlocks);
-    const workspace = Blockly.inject(divRef.current, {
-      toolbox: toolboxXml,
-      trashcan: true,
-      renderer: "zelos",
-      scrollbars: true,
-      move: { scrollbars: true, wheel: true, drag: true },
-      zoom: { controls: true },
-    });
-    workspaceRef.current = workspace;
-
-    if (level.starterWorkspaceXml) {
-      // parse XML with the new API
-      const xml = (Blockly.utils as any).xml.textToDom(
-        level.starterWorkspaceXml as string,
-      );
-      // load into the workspace (keep backward compatibility with different builds)
-      if ((Blockly as any).Xml?.domToWorkspace) {
-        (Blockly as any).Xml.domToWorkspace(xml, workspace);
-      } else if ((Blockly as any).Xml?.appendDomToWorkspace) {
-        (Blockly as any).Xml.appendDomToWorkspace(xml, workspace);
-      } else {
-        console.warn(
-          "Blockly.Xml loader not found; skipping starterWorkspaceXml",
-        );
-      }
+    if (!containerRef.current) {
+      return;
     }
 
-    const updateCode = () => {
-      const code = pythonGenerator.workspaceToCode(workspace);
-      setPython(code);
-      const pseudo = pseudoCodeGenerator.workspaceToCode(workspace);
-      setPseudo(pseudo);
+    installCustomBlocks();
+
+    const allowedBlocks = getAllowedBlockTypes(exercise);
+
+    const workspace = Blockly.inject(containerRef.current, {
+      toolbox: makeToolboxXml(allowedBlocks),
+      trashcan: true,
+      renderer: "zelos",
+
+      scrollbars: true,
+
+      move: {
+        scrollbars: true,
+        wheel: true,
+        drag: true,
+      },
+
+      zoom: {
+        controls: true,
+        wheel: true,
+        startScale: 0.9,
+        maxScale: 1.4,
+        minScale: 0.5,
+        scaleSpeed: 1.1,
+      },
+    });
+
+    workspaceRef.current = workspace;
+
+    const starterWorkspace = exercise.starterWorkspace?.data;
+
+    if (
+      exercise.starterWorkspace?.format === "blockly-json" &&
+      starterWorkspace
+    ) {
+      Blockly.serialization.workspaces.load(starterWorkspace, workspace);
+    }
+
+    return () => {
+      workspaceRef.current = null;
+      workspace.dispose();
     };
-    workspace.addChangeListener(updateCode);
-    updateCode();
+  }, [exercise]);
 
-    return () => workspace.dispose();
-  }, [divRef, level.id]);
+  useEffect(() => {
+    const workspace = workspaceRef.current;
 
-  return <div ref={divRef} style={{ position: "absolute", inset: 0 }} />;
+    if (!workspace) {
+      return;
+    }
+
+    workspace.highlightBlock(activeBlockId);
+  }, [activeBlockId]);
+
+  const handleRun = () => {
+    const workspace = workspaceRef.current;
+
+    if (!workspace) {
+      return;
+    }
+
+    runWorkspace(adaptWorkspace(workspace));
+  };
+
+  const handleResetWorkspace = () => {
+    const workspace = workspaceRef.current;
+
+    if (!workspace) {
+      return;
+    }
+
+    workspace.clear();
+
+    const starterWorkspace = exercise.starterWorkspace?.data;
+
+    if (
+      exercise.starterWorkspace?.format === "blockly-json" &&
+      starterWorkspace
+    ) {
+      Blockly.serialization.workspaces.load(starterWorkspace, workspace);
+    }
+  };
+
+  return (
+    <div className="workspace-shell">
+      <div ref={containerRef} className="workspace-canvas" />
+
+      <div className="workspace-toolbar">
+        <button type="button" className="primary-button" onClick={handleRun}>
+          Run program
+        </button>
+
+        <button type="button" onClick={handleResetWorkspace}>
+          Reset blocks
+        </button>
+      </div>
+    </div>
+  );
 }
