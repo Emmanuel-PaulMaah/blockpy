@@ -2,7 +2,12 @@
   "id": "deliver_3",
   "title": "Complete all the deliveries",
   "description": "Repeat pattern to deliver at 3 locations.",
-  "allowedBlocks": ["bp_repeat_times","bp_drive_forward","bp_deliver_package","bp_turn_right"],
+  "allowedBlocks": [
+    "bp_repeat_times",
+    "bp_drive_forward",
+    "bp_deliver_package",
+    "bp_turn_right"
+  ],
   "world": {
     "rows": 7,
     "cols": 7,

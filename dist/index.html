@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BlockPy — Learn Python with Blocks</title>
+    <!-- Pyodide -->
+    <script src="https://cdn.jsdelivr.net/pyodide/v0.23.4/full/pyodide.js"></script>
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        font-family:
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          Segoe UI,
+          Roboto,
+          Helvetica,
+          Arial;
+      }
+      .app {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 12px;
+        height: 100%;
+        padding: 10px;
+        box-sizing: border-box;
+      }
+      .panel {
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+      .panel h2 {
+        margin: 0;
+        font-size: 14px;
+        background: #f6f6f6;
+        padding: 8px 10px;
+        border-bottom: 1px solid #e5e5e5;
+      }
+      .panel .content {
+        flex: 1;
+        position: relative;
+      }
+      .toolbar {
+        display: flex;
+        gap: 8px;
+        padding: 8px;
+        border-top: 1px solid #eee;
+      }
+      button {
+        padding: 6px 10px;
+        border: 1px solid #ccc;
+        background: white;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #f4f4f4;
+      }
+      .code-tabs {
+        display: flex;
+        gap: 8px;
+        padding: 8px;
+      }
+      .log {
+        padding: 8px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        white-space: pre-wrap;
+      }
+    </style>
+    <script type="module" crossorigin src="/assets/index-Cn-tH0EX.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

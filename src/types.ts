@@ -1,10 +1,10 @@
-export type Direction = 'N' | 'E' | 'S' | 'W';
+export type Direction = "N" | "E" | "S" | "W";
 
 export interface LevelWorld {
   rows: number;
   cols: number;
   start: { row: number; col: number; dir: Direction };
-  deliveries: Array<{row: number; col: number}>;
+  deliveries: Array<{ row: number; col: number }>;
 }
 
 export interface LevelSpec {
