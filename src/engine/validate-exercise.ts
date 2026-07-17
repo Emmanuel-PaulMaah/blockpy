@@ -177,20 +177,47 @@ function evaluateValidator(
   }
 }
 
-function findPrimaryFeedbackKey(
+const feedbackPriority: Record<string, number> = {
+  "world.noCollision": 110,
+  "runtime.noError": 100,
+  "runtime.maxActions": 80,
+  "world.allObjectivesComplete": 70,
+  "world.entityAt": 60,
+  "workspace.mustUseBlock": 50,
+  "workspace.mustUseConcept": 50,
+  "workspace.disallowBlock": 40,
+  "workspace.maxBlocks": 30,
+};
+
+function findPrimaryFailedCheck(
+  exercise: ExerciseDefinition,
   checks: ValidationCheckResult[],
-): string | undefined {
-  const failedRequiredCheck = checks.find(
-    (check) => check.required && !check.passed,
-  );
+): ValidationCheckResult | undefined {
+  const failedChecks = checks.filter((check) => !check.passed);
 
-  if (failedRequiredCheck) {
-    return failedRequiredCheck.feedbackKey;
-  }
+  return failedChecks.sort((left, right) => {
+    if (left.required !== right.required) {
+      return left.required ? -1 : 1;
+    }
 
-  const failedOptionalCheck = checks.find((check) => !check.passed);
+    const leftValidator = exercise.validators.find(
+      (validator) => validator.id === left.validatorId,
+    );
 
-  return failedOptionalCheck?.feedbackKey;
+    const rightValidator = exercise.validators.find(
+      (validator) => validator.id === right.validatorId,
+    );
+
+    const leftPriority = leftValidator
+      ? (feedbackPriority[leftValidator.type] ?? 0)
+      : 0;
+
+    const rightPriority = rightValidator
+      ? (feedbackPriority[rightValidator.type] ?? 0)
+      : 0;
+
+    return rightPriority - leftPriority;
+  })[0];
 }
 
 export function validateExercise(context: ValidationContext): ValidationResult {
@@ -198,13 +225,15 @@ export function validateExercise(context: ValidationContext): ValidationResult {
     evaluateValidator(validator, context),
   );
 
-  const passed = checks
-    .filter((check) => check.required)
-    .every((check) => check.passed);
+  const failedRequiredCheck = checks.find(
+    (check) => check.required && !check.passed,
+  );
+
+  const primaryFailedCheck = findPrimaryFailedCheck(context.exercise, checks);
 
   return {
-    passed,
+    passed: failedRequiredCheck === undefined,
     checks,
-    primaryFeedbackKey: findPrimaryFeedbackKey(checks),
+    primaryFeedbackKey: primaryFailedCheck?.feedbackKey,
   };
 }
